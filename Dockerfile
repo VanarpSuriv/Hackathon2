@@ -1,34 +1,28 @@
-# Build stage for Frontend
-FROM node:18-alpine AS frontend-builder
-WORKDIR /app/frontend
-COPY Frontend/frontend-main/package*.json ./
-RUN npm install
-COPY Frontend/frontend-main/ ./
-RUN npm run build
-
-# Final stage
+# Use a lightweight Python image
 FROM python:3.9-slim
+
 WORKDIR /app
 
-# Install system dependencies for OpenCV
+# Install system dependencies for OpenCV and Face Recognition
 RUN apt-get update && apt-get install -y \
     libgl1-mesa-glx \
     libglib2.0-0 \
+    build-essential \
+    cmake \
+    libopenblas-dev \
+    liblapack-dev \
+    libx11-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy backend requirements and install
+# Copy requirements and install
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend code
+# Copy all code (including index.html and models)
 COPY . .
 
-# Copy built frontend from frontend-builder stage
-COPY --from=frontend-builder /app/frontend/dist /app/Frontend/frontend-main/dist
-
-# Expose port
+# Expose port (Render/Heroku will override this via environment variable)
 EXPOSE 5001
 
-# Command to run the application
-# Using gunicorn with eventlet for SocketIO support
-CMD ["gunicorn", "--worker-class", "eventlet", "-w", "1", "--bind", "0.0.0.0:5001", "server:app"]
+# Run with Gunicorn and Eventlet for high-speed Socket.IO
+CMD ["gunicorn", "--worker-class", "eventlet", "-w", "1", "--threads", "10", "--bind", "0.0.0.0:5001", "server:app"]

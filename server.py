@@ -1,4 +1,6 @@
 
+import eventlet
+eventlet.monkey_patch()
 import os
 import cv2
 import imutils
@@ -31,7 +33,8 @@ except ImportError:
 # Initialize Flask & SocketIO
 app = Flask(__name__)
 CORS(app)
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+# Auto-detect async_mode for production compatibility
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode=None)
 
 # Global State
 engine = {
@@ -210,5 +213,7 @@ if __name__ == '__main__':
     # Start engine in background
     threading.Thread(target=init_engine, daemon=True).start()
     
-    print("\n[INFO] Starting High-Speed Web Server on http://localhost:5001")
-    socketio.run(app, host="0.0.0.0", port=5001, debug=False, allow_unsafe_werkzeug=True)
+    # Use PORT from environment for cloud deployment
+    port = int(os.environ.get("PORT", 5001))
+    print(f"\n[INFO] Starting High-Speed Web Server on http://localhost:{port}")
+    socketio.run(app, host="0.0.0.0", port=port, debug=False, allow_unsafe_werkzeug=True)
