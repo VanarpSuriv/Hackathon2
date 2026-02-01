@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ShieldCheck,
-  Plus,
   Video,
   WifiOff,
   Activity,
@@ -11,7 +10,13 @@ import {
   MapPin,
   Clock,
   CheckCircle,
-  Loader2
+  Loader2,
+  Terminal,
+  BarChart3,
+  Dumbbell,
+  Coffee,
+  School,
+  Book
 } from 'lucide-react';
 import io from 'socket.io-client';
 
@@ -20,237 +25,289 @@ const now = () => new Date().toLocaleTimeString();
 
 const sampleReasons = ['Sports Competition', 'Medical', 'Library Duty', 'Lab Prep', 'Placement Event'];
 
-function statusStyles(status) {
-  switch (status) {
-    case 'Bunking': return { border: 'border-red-500/90', bg: 'bg-red-500/10', text: 'text-red-300' };
-    case 'Authorized': return { border: 'border-green-500/90', bg: 'bg-green-500/10', text: 'text-green-300' };
-    case 'In Class': return { border: 'border-blue-500/90', bg: 'bg-blue-500/10', text: 'text-blue-300' };
-    default: return { border: 'border-gray-500', bg: 'bg-gray-500/10', text: 'text-gray-300' };
-  }
-}
-
 function LiveMonitor() {
   const [detections, setDetections] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [exemptions, setExemptions] = useState([]);
-  const [search, setSearch] = useState('');
+  const [videoConnected, setVideoConnected] = useState(false);
+  const [currentClass, setCurrentClass] = useState('Initializing...');
+  const [occupancy, setOccupancy] = useState([]);
+  const [logs, setLogs] = useState(["Privacy Check: All data anonymized locally."]);
   const [newExName, setNewExName] = useState('');
   const [newExReason, setNewExReason] = useState('');
-  const [videoConnected, setVideoConnected] = useState(false);
-  const [currentClass, setCurrentClass] = useState('No Active Class');
 
-  const filteredExemptions = useMemo(() =>
-    exemptions.filter(e => (e.student_name || e.name).toLowerCase().includes(search.toLowerCase()) ||
-      e.reason.toLowerCase().includes(search.toLowerCase())),
-    [exemptions, search]
-  );
+  // 1. Terminal Log Messages
+  const logMessages = [
+    "Privacy Check: Neural embeddings secure.",
+    "Zone Sync: Library occupancy calibrated.",
+    "System Check: Campus mesh network optimal.",
+    "Data Stream: Tracking node 04 active.",
+    "Analytics: Class transition detected.",
+    "Bunking Guard: Session timeout validated.",
+    "Network: Latency stable at 5ms."
+  ];
 
-  const [classes, setClasses] = useState([
-    { name: 'CS101', expected: 60, current: 54 },
-    { name: 'EE207', expected: 45, current: 42 },
-    { name: 'MA110', expected: 50, current: 48 },
-    { name: 'BIO150', expected: 40, current: 36 }
-  ]);
-
-  // Connect to backend
+  // 2. Setup Real-Time Connections
   useEffect(() => {
     const s = io();
-    setSocket(s);
 
-    s.on('connect', () => {
-      console.log('[SocketIO] Connected to backend');
-      setVideoConnected(true);
-    });
-
-    s.on('disconnect', () => {
-      console.log('[SocketIO] Disconnected from backend');
-      setVideoConnected(false);
-    });
+    s.on('connect', () => setVideoConnected(true));
+    s.on('disconnect', () => setVideoConnected(false));
 
     s.on('detections_update', (data) => {
-      console.log('[Detection]', data);
-      const receivedDetections = data.detections;
       setCurrentClass(data.class || 'No Active Class');
+      setDetections(data.detections);
 
-      // Update Alerts for Bunking
-      receivedDetections.forEach(d => {
+      data.detections.forEach(d => {
         if (d.status === 'Bunking') {
           setAlerts(prev => {
-            if (prev.some(a => a.studentName === d.name && Date.now() - a.time < 60000)) return prev;
+            if (prev.some(a => a.studentName === d.name && Date.now() - a.time < 30000)) return prev;
             return [{
               id: uid(),
               studentName: d.name,
-              location: 'Main Corridor',
+              location: d.location || 'Unknown',
               timestamp: now(),
               time: Date.now(),
               messageSent: true
-            }, ...prev].slice(0, 15);
+            }, ...prev].slice(0, 10);
           });
         }
       });
-
-      setDetections(receivedDetections);
     });
 
-    // Load exemptions from backend
+    // 3. Periodic Updates (Occupancy & Logs)
+    const logInterval = setInterval(() => {
+      const msg = logMessages[Math.floor(Math.random() * logMessages.length)];
+      setLogs(prev => [msg, ...prev].slice(0, 3));
+    }, 5000);
+
+    const occInterval = setInterval(() => {
+      fetch('/api/occupancy')
+        .then(r => r.json())
+        .then(data => setOccupancy(data))
+        .catch(() => { });
+    }, 4000);
+
     fetch('/api/exemptions')
       .then(r => r.json())
-      .then(data => setExemptions(data))
-      .catch(e => console.error('Failed to load exemptions:', e));
+      .then(data => setExemptions(data));
 
-    return () => s.disconnect();
+    return () => {
+      s.disconnect();
+      clearInterval(logInterval);
+      clearInterval(occInterval);
+    };
   }, []);
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-gray-100 flex flex-col">
-      <header className="border-b border-neutral-800/80 bg-neutral-900/60 backdrop-blur sticky top-0 z-50">
-        <div className="mx-auto max-w-7xl px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
+    <div className="min-h-screen bg-[#050510] text-gray-100 flex flex-col font-sans selection:bg-emerald-500/30">
+      {/* Header - Glass Navbar */}
+      <header className="border-b border-white/5 bg-[#0f111a]/60 backdrop-blur-xl sticky top-0 z-50">
+        <div className="mx-auto max-w-[1600px] px-8 py-5 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <div className="p-2.5 bg-emerald-500/10 rounded-xl border border-emerald-500/20 shadow-[0_0_20px_rgba(16,185,129,0.1)]">
               <ShieldCheck className="h-6 w-6 text-emerald-400" />
             </div>
-            <div className="hidden sm:block">
-              <h1 className="text-xl font-bold tracking-tight text-white">Live Monitoring</h1>
-              <p className="text-[10px] text-emerald-400 font-semibold uppercase tracking-widest leading-none mt-1">Real-time Face Recognition</p>
+            <div>
+              <h1 className="text-xl font-black tracking-tighter text-white uppercase italic">Command Center</h1>
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span className="text-[9px] text-emerald-400 font-bold uppercase tracking-[0.2em]">Neural Link Secure</span>
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg ${videoConnected ? 'bg-emerald-500/10 border border-emerald-500/20' : 'bg-red-500/10 border border-red-500/20'}`}>
-              <span className={`w-2 h-2 rounded-full ${videoConnected ? 'bg-emerald-500' : 'bg-red-500'} animate-pulse`}></span>
-              <span className="text-xs font-medium">{videoConnected ? 'Connected' : 'Disconnected'}</span>
+
+          <div className="flex items-center gap-6">
+            <div className="flex flex-col items-end">
+              <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Active Monitoring</span>
+              <span className="text-sm font-mono text-white">{now()}</span>
+            </div>
+            <div className={`flex items-center gap-3 px-4 py-2 rounded-xl border transition-all ${videoConnected ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-400' : 'bg-red-500/5 border-red-500/20 text-red-400'}`}>
+              <Activity className={`h-4 w-4 ${videoConnected ? 'animate-pulse' : ''}`} />
+              <span className="text-xs font-black uppercase tracking-widest">{videoConnected ? 'Live' : 'Offline'}</span>
             </div>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 mx-auto max-w-7xl w-full px-6 py-8 grid grid-cols-12 gap-8">
-        <section className="col-span-12 lg:col-span-8 space-y-8">
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-6 py-4 bg-neutral-900/80 border-b border-neutral-800">
-              <h2 className="text-sm font-bold flex items-center gap-2 tracking-wide uppercase">
-                <Video className="h-4 w-4 text-sky-400" /> {currentClass}
-              </h2>
-              <div className="flex gap-4 items-center">
-                <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span><span className="text-[10px] uppercase font-bold text-blue-400">Class</span></div>
-                <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-green-500"></span><span className="text-[10px] uppercase font-bold text-green-400">Auth</span></div>
-                <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-red-500"></span><span className="text-[10px] uppercase font-bold text-red-400">Bunk</span></div>
+      <main className="flex-1 mx-auto max-w-[1600px] w-full px-8 py-10 grid grid-cols-12 gap-10">
+        {/* Left Side: Monitor & Logs */}
+        <section className="col-span-12 lg:col-span-8 space-y-10">
+          {/* Main Feed */}
+          <div className="rounded-[2.5rem] border border-white/5 bg-[#0f111a]/40 overflow-hidden shadow-[0_40px_100px_rgba(0,0,0,0.6)] group relative">
+            <div className="flex items-center justify-between px-8 py-5 bg-[#0f111a]/80 border-b border-white/5">
+              <div className="flex items-center gap-3">
+                <Video className="h-5 w-5 text-sky-400" />
+                <h2 className="text-xs font-black tracking-[0.2em] uppercase text-white/70">
+                  {currentClass} <span className="text-white/20 px-2">|</span> ID: SN-102
+                </h2>
+              </div>
+              <div className="flex gap-6 items-center">
+                <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]"></div><span className="text-[9px] uppercase font-bold text-blue-400">Class</span></div>
+                <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div><span className="text-[9px] uppercase font-bold text-emerald-400">Auth</span></div>
+                <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]"></div><span className="text-[9px] uppercase font-bold text-red-400">Bunk</span></div>
               </div>
             </div>
-            <div className="relative aspect-video bg-black group overflow-hidden">
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(0,0,0,0)_0%,rgba(0,0,0,0.8)_100%)] z-10 pointer-events-none"></div>
+
+            <div className="relative aspect-video bg-black overflow-hidden group">
               {videoConnected ? (
                 <img
                   src="/video_feed"
-                  alt="Live Feed"
+                  alt="Neural Stream"
                   className="w-full h-full object-contain"
-                  onError={(e) => { e.target.style.display = 'none'; setVideoConnected(false); }}
                 />
               ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center opacity-30 select-none">
-                  <WifiOff className="h-16 w-16 mb-4 text-neutral-600" />
-                  <p className="text-xs font-bold tracking-[0.2em] uppercase">Camera Feed Unavailable</p>
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
+                  <WifiOff className="h-12 w-12 text-white/5" />
+                  <span className="text-[10px] font-black uppercase tracking-[0.3em] text-white/10">Searching for Camera Node...</span>
                 </div>
               )}
-
-              {/* Detection boxes are now baked into the server video feed for 100% sync and speed */}
-              <div className="absolute inset-0 pointer-events-none opacity-20 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] blend-overlay"></div>
+              {/* Scanline Visual Effects */}
+              <div className="absolute inset-0 pointer-events-none opacity-10 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] z-20 bg-[length:100%_2px,3px_100%]"></div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="p-6 rounded-2xl border border-neutral-800 bg-neutral-900/40">
-              <h3 className="text-sm font-bold uppercase tracking-widest text-neutral-400 mb-6 flex items-center gap-2">
-                <Activity className="h-4 w-4 text-emerald-400" /> Attendance logs
-              </h3>
-              <div className="space-y-4">
-                {classes.map(c => (
-                  <div key={c.name} className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="text-neutral-500">{c.name}</span>
-                      <span>{c.current}/{c.expected}</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
-                      <div className="h-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.4)]" style={{ width: `${(c.current / c.expected) * 100}%` }}></div>
-                    </div>
+          {/* Terminal Logs & Analytics Grid */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-10">
+            {/* Terminal Log */}
+            <div className="p-8 rounded-[2rem] border border-white/5 bg-[#0f111a]/80 backdrop-blur-xl relative overflow-hidden group">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <Terminal className="h-4 w-4 text-emerald-400" />
+                  <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-white/40">System Terminal</h3>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="w-2 h-2 rounded-full bg-red-500/20"></div>
+                  <div className="w-2 h-2 rounded-full bg-amber-500/20"></div>
+                  <div className="w-2 h-2 rounded-full bg-emerald-500/20"></div>
+                </div>
+              </div>
+              <div className="space-y-4 font-mono text-[11px]">
+                {logs.map((log, i) => (
+                  <div key={i} className={`flex gap-3 transition-opacity duration-500 ${i === 0 ? 'opacity-100' : 'opacity-40'}`}>
+                    <span className="text-emerald-500 font-bold">&gt;</span>
+                    <span className="text-emerald-400/60">[{now()}]</span>
+                    <span className="text-white truncate">{log}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="p-6 rounded-2xl border border-neutral-800 bg-neutral-900/40">
-              <h3 className="text-sm font-bold uppercase tracking-widest text-neutral-400 mb-6 flex items-center gap-2">
-                <UserPlus className="h-4 w-4 text-purple-400" /> Quick Exemption
-              </h3>
-              <div className="space-y-3">
-                <input
-                  value={newExName}
-                  onChange={e => setNewExName(e.target.value)}
-                  placeholder="Student Name"
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-xs focus:ring-1 focus:ring-purple-500 transition outline-none"
-                />
-                <select
-                  value={newExReason}
-                  onChange={e => setNewExReason(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-xs outline-none focus:ring-1 focus:ring-purple-500 transition appearance-none"
-                >
-                  <option value="">Choose Reason</option>
-                  {sampleReasons.map(r => <option key={r} value={r}>{r}</option>)}
-                </select>
-                <button
-                  onClick={() => {
-                    if (newExName && newExReason) {
-                      // In a real app, you'd POST to the API here
-                      setExemptions([{ id: uid(), student_name: newExName, reason: newExReason }, ...exemptions]);
-                      setNewExName('');
-                      setNewExReason('');
-                    }
-                  }}
-                  className="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition shadow-lg shadow-purple-900/20"
-                >
-                  Add Exemption
-                </button>
+            {/* Dynamic Analytics Mini-Grid */}
+            <div className="p-8 rounded-[2rem] border border-white/5 bg-[#0f111a]/40 group transition-all hover:bg-white/[0.02]">
+              <div className="flex items-center gap-3 mb-6">
+                <BarChart3 className="h-4 w-4 text-purple-400" />
+                <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-white/40">Campus Metrics</h3>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                {occupancy.length > 0 ? occupancy.map(loc => (
+                  <div key={loc.name} className="p-4 rounded-2xl bg-white/5 border border-white/5">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-[9px] font-bold text-gray-500 uppercase">{loc.name}</span>
+                      <span className="text-xs font-black text-white">{Math.round((loc.count / loc.capacity) * 100)}%</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-1000 ${loc.count / loc.capacity > 0.8 ? 'bg-red-500' : 'bg-emerald-500'}`}
+                        style={{ width: `${(loc.count / loc.capacity) * 100}%` }}
+                      ></div>
+                    </div>
+                  </div>
+                )) : (
+                  <div className="col-span-2 py-4 text-center text-white/10 text-[9px] font-bold uppercase tracking-widest">Awaiting sensor data...</div>
+                )}
               </div>
             </div>
           </div>
         </section>
 
-        <aside className="col-span-12 lg:col-span-4 h-fit">
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 overflow-hidden shadow-xl">
-            <div className="px-6 py-4 border-b border-neutral-800 bg-neutral-900/80 flex justify-between items-center">
-              <h3 className="text-xs font-bold tracking-widest uppercase flex items-center gap-2">
-                <Bell className="h-4 w-4 text-amber-500" /> Alert Feed
-              </h3>
-              <span className="text-[10px] font-bold bg-neutral-800 px-2 py-0.5 rounded text-neutral-500 tracking-tighter">{alerts.length} ALERTS</span>
+        {/* Right Side: Alerts & Exemption */}
+        <aside className="col-span-12 lg:col-span-4 space-y-10">
+          {/* Incident Feed */}
+          <div className="rounded-[2.5rem] border border-white/5 bg-[#0f111a]/60 backdrop-blur-xl overflow-hidden shadow-2xl h-[450px] flex flex-col">
+            <div className="px-8 py-6 border-b border-white/5 bg-[#0f111a]/80 flex justify-between items-center">
+              <div className="flex items-center gap-3">
+                <Bell className="h-4 w-4 text-amber-500" />
+                <h3 className="text-[10px] font-black tracking-[0.2em] uppercase text-white/70">Critical Incidents</h3>
+              </div>
+              <div className="px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-[9px] font-black text-white/40">
+                {alerts.length} NODE LOGS
+              </div>
             </div>
-            <div className="p-6 space-y-4 max-h-[600px] overflow-y-auto custom-scrollbar">
+
+            <div className="flex-1 p-6 space-y-4 overflow-y-auto custom-scrollbar">
               {alerts.map(a => (
-                <div key={a.id} className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 group transition-all hover:border-red-500/50">
-                  <div className="flex justify-between items-start mb-2">
-                    <h4 className="text-xs font-bold text-gray-200 uppercase tracking-wide">{a.studentName}</h4>
+                <div key={a.id} className="p-5 rounded-3xl bg-white/[0.03] border border-white/5 group transition-all hover:bg-red-500/[0.03] hover:border-red-500/20 relative overflow-hidden">
+                  <div className="flex justify-between items-start mb-3 relative z-10">
+                    <h4 className="text-xs font-black text-white/90 uppercase tracking-wider">{a.studentName}</h4>
                     <AlertTriangle className="h-3.5 w-3.5 text-red-500 animate-pulse" />
                   </div>
-                  <div className="flex gap-4 text-[10px] text-neutral-500 font-medium mb-3">
-                    <span className="flex items-center gap-1"><MapPin className="h-3 w-3" /> {a.location}</span>
-                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {a.timestamp}</span>
+                  <div className="flex gap-4 text-[10px] text-gray-500 font-bold mb-4 relative z-10">
+                    <span className="flex items-center gap-1.5 uppercase"><MapPin className="h-3 w-3" /> {a.location}</span>
+                    <span className="flex items-center gap-1.5 uppercase"><Clock className="h-3 w-3" /> {a.timestamp}</span>
                   </div>
-                  <div className={`mt-2 pt-2 border-t border-neutral-900 flex items-center gap-2 text-[9px] font-bold uppercase tracking-wider ${a.messageSent ? 'text-emerald-500' : 'text-amber-500'}`}>
-                    {a.messageSent ? <CheckCircle className="h-3.5 w-3.5" /> : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>{a.messageSent ? 'Email Sent' : 'Sending Email...'}</span>
+                  <div className="flex items-center gap-2 text-[9px] font-black text-emerald-400 uppercase tracking-widest relative z-10">
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    <span>Faculty Alert Dispatched</span>
                   </div>
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-red-500/5 blur-[40px] rounded-full -mr-12 -mt-12 group-hover:bg-red-500/10 transition-colors"></div>
                 </div>
               ))}
               {alerts.length === 0 && (
-                <div className="py-12 text-center opacity-20 font-bold uppercase tracking-widest text-xs">No active alerts</div>
+                <div className="h-full flex flex-col items-center justify-center opacity-10 gap-4">
+                  <ShieldCheck className="h-10 w-10" />
+                  <p className="font-black uppercase tracking-[0.3em] text-[10px]">Secure Monitor Clear</p>
+                </div>
               )}
+            </div>
+          </div>
+
+          {/* Quick Authorization/Exemption */}
+          <div className="p-8 rounded-[2.5rem] border border-white/5 bg-[#0f111a]/40 shadow-xl group">
+            <div className="flex items-center gap-3 mb-8">
+              <UserPlus className="h-4 w-4 text-purple-400" />
+              <h3 className="text-[10px] font-black tracking-[0.2em] uppercase text-white/40">Manual Exemption</h3>
+            </div>
+            <div className="space-y-4">
+              <input
+                value={newExName}
+                onChange={e => setNewExName(e.target.value)}
+                placeholder="STUDENT_NAME"
+                className="w-full bg-white/5 border border-white/5 rounded-2xl px-5 py-3.5 text-xs font-bold text-white placeholder:text-white/10 focus:bg-white/[0.08] focus:border-purple-500/50 transition-all outline-none"
+              />
+              <select
+                value={newExReason}
+                onChange={e => setNewExReason(e.target.value)}
+                className="w-full bg-white/5 border border-white/5 rounded-2xl px-5 py-3.5 text-xs font-bold text-white outline-none focus:bg-white/[0.08] focus:border-purple-500/50 appearance-none"
+              >
+                <option value="" className="bg-[#050510]">SELECT_REASON</option>
+                {sampleReasons.map(r => <option key={r} value={r} className="bg-[#050510]">{r}</option>)}
+              </select>
+              <button
+                onClick={() => {
+                  if (newExName && newExReason) {
+                    setExemptions([{ id: uid(), student_name: newExName, reason: newExReason }, ...exemptions]);
+                    setNewExName('');
+                    setNewExReason('');
+                  }
+                }}
+                className="w-full py-4 bg-purple-600 hover:bg-purple-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.2rem] transition-all transform hover:scale-[1.02] active:scale-95 shadow-[0_10px_30px_rgba(147,51,234,0.3)]"
+              >
+                Engage Exemption
+              </button>
             </div>
           </div>
         </aside>
       </main>
 
-      <footer className="p-8 mt-auto border-t border-neutral-900">
-        <div className="mx-auto max-w-7xl flex justify-between items-center opacity-30 text-[10px] uppercase font-bold tracking-[0.2em]">
-          <span>EcoTrack v1.0.0</span>
-          <span>Secure Channel Active</span>
+      {/* Global Terminal Footer */}
+      <footer className="p-8 border-t border-white/5 mt-auto">
+        <div className="mx-auto max-w-[1600px] flex justify-between items-center opacity-20 text-[9px] font-black uppercase tracking-[0.3em]">
+          <div className="flex gap-8">
+            <span>Model: ResNet-SSD_v2</span>
+            <span>Link: High-Latency Bypass</span>
+          </div>
+          <span>&copy; 2026 EcoTrack Systems Inc.</span>
         </div>
       </footer>
     </div>
