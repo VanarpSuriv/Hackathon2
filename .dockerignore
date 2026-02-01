@@ -1,0 +1,8 @@
+.git
+.venv
+__pycache__
+Frontend/frontend-main/node_modules
+Frontend/frontend-main/dist
+*.db
+.env
+.antigravity

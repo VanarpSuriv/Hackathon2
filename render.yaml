@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ecotrack
+    env: docker
+    plan: free
+    region: oregon 
+    envVars:
+      - key: PORT
+        value: 5001
+      - key: FLASK_ENV
+        value: production

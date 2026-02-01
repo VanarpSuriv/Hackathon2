@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EcoTrack - Real-Time Face Recognition</title>
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
+    rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css" rel="stylesheet">
+
+  <!-- React & Libraries -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+
+  <style>
+    :root {
+      --bg-primary: #050510;
+      --bg-secondary: #0f1020;
+      --bg-glass: rgba(15, 16, 32, 0.75);
+      --text-primary: #ffffff;
+      --text-secondary: #a0a0b0;
+      --accent-primary: #00e6b8;
+      --accent-hover: #00c49d;
+      --accent-glow: rgba(0, 230, 184, 0.4);
+      --danger: #ff4b5c;
+      --border-color: rgba(255, 255, 255, 0.1);
+      --font-main: 'Plus Jakarta Sans', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-main);
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-image: radial-gradient(circle at 50% 0%, #1a1c3a 0%, #050510 100%);
+    }
+
+    .glass-panel {
+      background: var(--bg-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 14px;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      border: none;
+      cursor: pointer;
+      text-transform: capitalize;
+    }
+
+    .btn-primary {
+      background: var(--accent-primary);
+      color: #000;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+
+    .input-field {
+      width: 100%;
+      padding: 12px 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      color: white;
+      font-size: 14px;
+      transition: all 0.3s;
+    }
+
+    .input-field:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    #root {
+      height: 100vh;
+    }
+
+    @keyframes pulse {
+      0% {
+        transform: scale(1);
+        opacity: 1;
+      }
+
+      50% {
+        transform: scale(1.2);
+        opacity: 0.6;
+      }
+
+      100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+
+  {% raw %}
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+    // Navbar Component
+    const Navbar = ({ currentPage, setPage }) => (
+      <nav className="glass-panel" style={{ margin: '20px', padding: '10px 20px', display: 'flex', alignItems: 'center', gap: '30px', position: 'sticky', top: '20px', zIndex: 100, borderRadius: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginRight: 'auto' }}>
+          <div style={{ width: '32px', height: '32px', background: 'var(--accent-primary)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <i className="ri-shield-check-fill" style={{ color: '#000', fontSize: '18px' }}></i>
+          </div>
+          <h1 style={{ fontSize: '20px', fontWeight: '800', letterSpacing: '-0.5px' }}>Eco<span style={{ color: 'var(--accent-primary)' }}>Track</span></h1>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={() => setPage('monitor')}
+            className="btn"
+            style={{ background: currentPage === 'monitor' ? 'rgba(0,230,184,0.1)' : 'transparent', color: currentPage === 'monitor' ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
+          >
+            <i className="ri-layout-grid-line"></i> Live Monitor
+          </button>
+          <button
+            onClick={() => setPage('students')}
+            className="btn"
+            style={{ background: currentPage === 'students' ? 'rgba(0,230,184,0.1)' : 'transparent', color: currentPage === 'students' ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
+          >
+            <i className="ri-group-line"></i> Student Mgmt
+          </button>
+        </div>
+      </nav>
+    );
+
+    // Monitor Component
+    function LiveMonitor() {
+      const [detections, setDetections] = useState([]);
+      const [alerts, setAlerts] = useState([]);
+      const [connected, setConnected] = useState(false);
+
+      useEffect(() => {
+        const socket = io(); // Connects to same host
+
+        socket.on('connect', () => setConnected(true));
+        socket.on('disconnect', () => setConnected(false));
+
+        socket.on('detections_update', (data) => {
+          setDetections(data.detections);
+
+          // Handle Bunking Alerts
+          data.detections.forEach(d => {
+            if (d.status === 'Bunking') {
+              setAlerts(prev => {
+                // Rate limit same person same location
+                if (prev.some(a => a.name === d.name && (Date.now() - a.time) < 30000)) return prev;
+                return [{
+                  id: Math.random(),
+                  name: d.name,
+                  location: d.location,
+                  time: Date.now(),
+                  timestamp: new Date().toLocaleTimeString()
+                }, ...prev].slice(0, 10);
+              });
+            }
+          });
+        });
+
+        return () => socket.disconnect();
+      }, []);
+
+      return (
+        <div style={{ padding: '0 20px 20px', height: 'calc(100vh - 120px)', display: 'grid', gridTemplateColumns: '1fr 350px', gap: '20px' }}>
+          {/* Main Feed */}
+          <div className="glass-panel" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ padding: '15px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <i className="ri-camera-lens-line" style={{ color: 'var(--accent-primary)', fontSize: '20px' }}></i>
+                <span style={{ fontWeight: '600', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '1px' }}>Surveillance Feed - Main Corridor</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+                <div className="status-dot" style={{ background: connected ? 'var(--accent-primary)' : 'var(--danger)' }}></div>
+                <span style={{ color: connected ? 'var(--accent-primary)' : 'var(--danger)', fontWeight: '700' }}>{connected ? 'LIVE' : 'OFFLINE'}</span>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, position: 'relative', background: '#000', borderRadius: '0 0 20px 20px', overflow: 'hidden' }}>
+              <img
+                src="/video_feed"
+                alt="Live Feed"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
+
+              {detections.map(d => (
+                <div key={d.id} style={{
+                  position: 'absolute',
+                  left: `${d.x}%`,
+                  top: `${d.y}%`,
+                  width: `${d.w}%`,
+                  height: `${d.h}%`,
+                  border: `2px solid ${d.status === 'Bunking' ? 'var(--danger)' : d.status === 'Authorized' ? 'var(--accent-primary)' : '#3366ff'}`,
+                  borderRadius: '12px',
+                  boxShadow: '0 0 20px rgba(0,0,0,0.5)',
+                  pointerEvents: 'none'
+                }}>
+                  <div style={{
+                    position: 'absolute',
+                    top: '-45px',
+                    left: '0',
+                    background: 'rgba(0,0,0,0.85)',
+                    backdropFilter: 'blur(8px)',
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    <div style={{ fontSize: '12px', fontWeight: '800', color: '#fff' }}>{d.name}</div>
+                    <div style={{ fontSize: '10px', color: d.status === 'Bunking' ? 'var(--danger)' : 'var(--accent-hover)', fontWeight: '600' }}>
+                      {d.status} • {(d.proba * 100).toFixed(0)}%
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Sidebar Alerts */}
+          <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color)' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <i className="ri-notification-4-line" style={{ color: 'var(--danger)' }}></i> Alert Feed
+              </h3>
+            </div>
+            <div className="custom-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '15px' }}>
+              {alerts.length === 0 ? (
+                <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.3 }}>
+                  <i className="ri-shield-star-line" style={{ fontSize: '48px' }}></i>
+                  <p style={{ fontSize: '12px', fontWeight: '600', marginTop: '10px' }}>SYSTEM SECURE</p>
+                </div>
+              ) : alerts.map(a => (
+                <div key={a.id} className="glass-panel" style={{ padding: '15px', marginBottom: '12px', background: 'rgba(255, 75, 92, 0.08)', borderColor: 'rgba(255, 75, 92, 0.2)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <span style={{ fontWeight: '800', fontSize: '14px', color: '#ffb3ba' }}>{a.name}</span>
+                    <i className="ri-error-warning-fill" style={{ color: 'var(--danger)' }}></i>
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.6)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span><i className="ri-map-pin-2-line"></i> {a.location}</span>
+                    <span><i className="ri-time-line"></i> {a.timestamp}</span>
+                  </div>
+                  <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid rgba(255, 75, 92, 0.2)', fontSize: '10px', color: 'var(--accent-primary)', fontWeight: '700' }}>
+                    <i className="ri-mail-send-line"></i> ADVISOR NOTIFIED
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Student Mgmt Component
+    function StudentMgmt() {
+      const [students, setStudents] = useState([]);
+      const [faculty, setFaculty] = useState([]);
+      const [modal, setModal] = useState({ open: false, type: 'student' });
+      const [loading, setLoading] = useState(true);
+
+      const fetchData = async () => {
+        setLoading(true);
+        try {
+          const [sRes, fRes] = await Promise.all([
+            fetch('/api/students'),
+            fetch('/api/faculty')
+          ]);
+          setStudents(await sRes.json());
+          setFaculty(await fRes.json());
+        } catch (e) { console.error(e); }
+        setLoading(false);
+      };
+
+      useEffect(() => { fetchData(); }, []);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        const form = new FormData(e.target);
+        const data = Object.fromEntries(form.entries());
+        const endpoint = modal.type === 'student' ? '/api/students' : '/api/faculty';
+
+        await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        setModal({ open: false });
+        fetchData();
+      };
+
+      const deleteStudent = async (id) => {
+        if (!confirm('Delete this record?')) return;
+        await fetch(`/api/students/${id}`, { method: 'DELETE' });
+        fetchData();
+      };
+
+      return (
+        <div style={{ padding: '0 20px 20px', height: 'calc(100vh - 120px)', overflowY: 'auto' }} className="custom-scrollbar">
+          <div style={{ display: 'flex', gap: '15px', marginBottom: '30px' }}>
+            <button onClick={() => setModal({ open: true, type: 'student' })} className="btn btn-primary"><i className="ri-user-add-line"></i> Register Student</button>
+            <button onClick={() => setModal({ open: true, type: 'faculty' })} className="btn" style={{ background: 'rgba(255,255,255,0.05)', color: '#fff' }}><i className="ri-user-star-line"></i> Add Faculty Advisor</button>
+          </div>
+
+          <div className="glass-panel" style={{ padding: '20px' }}>
+            <h3 style={{ marginBottom: '20px', fontSize: '16px' }}>Registered Students</h3>
+            {loading ? <p>Syncing database...</p> : (
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', color: 'var(--text-secondary)', fontSize: '12px', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '15px' }}>Student Name</th>
+                    <th style={{ padding: '15px' }}>Reg Number</th>
+                    <th style={{ padding: '15px' }}>Faculty Advisor</th>
+                    <th style={{ padding: '15px' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map(s => (
+                    <tr key={s.id} style={{ borderTop: '1px solid var(--border-color)', fontSize: '14px' }}>
+                      <td style={{ padding: '15px', fontWeight: '600' }}>{s.name}</td>
+                      <td style={{ padding: '15px', fontFamily: 'monospace', color: 'var(--accent-hover)' }}>{s.registration_number}</td>
+                      <td style={{ padding: '15px' }}>
+                        {s.faculty_name ? (
+                          <div>
+                            <div style={{ fontWeight: '500' }}>{s.faculty_name}</div>
+                            <div style={{ fontSize: '11px', opacity: 0.5 }}>{s.faculty_email}</div>
+                          </div>
+                        ) : <span style={{ opacity: 0.3 }}>Unassigned</span>}
+                      </td>
+                      <td style={{ padding: '15px' }}>
+                        <button onClick={() => deleteStudent(s.id)} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}><i className="ri-delete-bin-line"></i></button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {modal.open && (
+            <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+              <div className="glass-panel" style={{ width: '450px', padding: '30px' }}>
+                <h2 style={{ marginBottom: '25px', fontSize: '20px' }}>{modal.type === 'student' ? 'Register New Student' : 'Add Faculty Advisor'}</h2>
+                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', marginBottom: '8px', opacity: 0.7 }}>Full Name</label>
+                    <input name="name" className="input-field" required placeholder="John Doe" />
+                  </div>
+
+                  {modal.type === 'student' ? (
+                    <>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', marginBottom: '8px', opacity: 0.7 }}>Registration Number</label>
+                        <input name="registration_number" className="input-field" required placeholder="2025IT1001" />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', marginBottom: '8px', opacity: 0.7 }}>Faculty Advisor</label>
+                        <select name="faculty_advisor_id" className="input-field">
+                          <option value="">Select Advisor</option>
+                          {faculty.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '8px', opacity: 0.7 }}>Email Address</label>
+                      <input name="email" type="email" className="input-field" required placeholder="advisor@svce.ac.in" />
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+                    <button type="button" onClick={() => setModal({ open: false })} className="btn" style={{ flex: 1, background: 'rgba(255,255,255,0.05)', color: '#fff' }}>Cancel</button>
+                    <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>Confirm</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function App() {
+      const [page, setPage] = useState('monitor');
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          <Navbar currentPage={page} setPage={setPage} />
+          <main style={{ flex: 1 }}>
+            {page === 'monitor' ? <LiveMonitor /> : <StudentMgmt />}
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+  {% endraw %}
+</body>
+
+</html>
