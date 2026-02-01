@@ -8,7 +8,7 @@ import numpy as np
 import threading
 import sys
 from datetime import datetime
-from flask import Flask, render_template, Response, jsonify, request, send_from_directory
+from flask import Flask, render_template, Response, jsonify, request, send_from_directory, send_file
 from flask_socketio import SocketIO
 from flask_cors import CORS
 from dotenv import load_dotenv
@@ -24,7 +24,7 @@ from database import (
 from email_service import EmailService
 
 # Initialize Flask
-app = Flask(__name__, static_folder='Frontend/frontend-main/dist', static_url_path='/')
+app = Flask(__name__)
 CORS(app)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode=None)
 
@@ -57,31 +57,19 @@ detection_cache = {}  # Track recent detections to avoid spam
 
 # ==================== API ENDPOINTS ====================
 
-@app.route("/", defaults={'path': ''})
+@app.route("/")
+def index():
+    return send_file('index.html')
+
 @app.route("/<path:path>")
-def index(path):
-    # Try to serve from dist
-    if path != "" and os.path.exists(os.path.join(app.static_folder, path)):
-        return send_from_directory(app.static_folder, path)
+def static_proxy(path):
+    # Try to serve from dist if exists (Vite build)
+    dist_path = os.path.join('Frontend', 'frontend-main', 'dist')
+    if os.path.exists(dist_path) and os.path.exists(os.path.join(dist_path, path)):
+        return send_from_directory(dist_path, path)
     
-    index_path = os.path.join(app.static_folder, 'index.html')
-    if os.path.exists(index_path):
-        return send_from_directory(app.static_folder, 'index.html')
-    
-    # Fallback if frontend is not built
-    return """
-    <html>
-        <body style="background: #050510; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif;">
-            <h1 style="color: #00e6b8;">EcoTrack Backend is Running!</h1>
-            <p>The React frontend has not been built yet.</p>
-            <p>Please push this code to GitHub or install Node.js locally and run <code>npm run build</code> inside <code>Frontend/frontend-main</code>.</p>
-            <div style="margin-top: 20px; padding: 20px; background: rgba(255,255,255,0.05); border-radius: 10px;">
-                <p><b>API Status:</b> <span style="color: #00e6b8;">Online</span></p>
-                <p><b>Video Feed:</b> <a href="/video_feed" style="color: #00e6b8;">/video_feed</a></p>
-            </div>
-        </body>
-    </html>
-    """, 200
+    # Otherwise just return index.html for client-side routing
+    return send_file('index.html')
 
 # Students API
 @app.route("/api/students", methods=["GET"])

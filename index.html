@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoTrack - Face Recognition System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
+    <style>
+        body { background-color: #050510; color: #ffffff; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+        .glass { background: rgba(15, 16, 32, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
+        .accent-gradient { background: linear-gradient(135deg, #00e6b8 0%, #00b3cc 100%); }
+        .status-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const App = () => {
+            const [page, setPage] = useState('monitor');
+            const [detections, setDetections] = useState([]);
+            const [alerts, setAlerts] = useState([]);
+            const [stats, setStats] = useState({ authorizations: 0, alerts: 0, uptime: '00:00:00' });
+            const [students, setStudents] = useState([]);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const socket = io();
+                
+                socket.on('connect', () => console.log('Connected to EcoTrack Engine'));
+                
+                socket.on('detections_update', (data) => {
+                    setDetections(data.detections);
+                    data.detections.forEach(d => {
+                        if (d.status === 'Bunking') {
+                            setAlerts(prev => {
+                                if (prev.some(a => a.name === d.name && (Date.now() - a.time) < 30000)) return prev;
+                                return [{ id: Date.now(), ...d, time: Date.now(), timestamp: new Date().toLocaleTimeString() }, ...prev].slice(0, 10);
+                            });
+                        }
+                    });
+                });
+
+                fetchStudents();
+                return () => socket.disconnect();
+            }, []);
+
+            const fetchStudents = async () => {
+                try {
+                    const res = await fetch('/api/students');
+                    const data = await res.json();
+                    setStudents(data);
+                    setLoading(false);
+                } catch (e) { console.error('API Error', e); }
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    {/* Navigation */}
+                    <nav className="glass sticky top-0 z-50 px-8 py-4 flex items-center justify-between border-b border-white/5">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 accent-gradient rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(0,230,184,0.3)]">
+                                <i className="ri-shield-user-line text-2xl text-black"></i>
+                            </div>
+                            <div>
+                                <h1 className="text-xl font-black tracking-tighter">ECO<span className="text-[#00e6b8]">TRACK</span></h1>
+                                <p className="text-[10px] text-white/40 font-bold uppercase tracking-widest leading-none">Intelligence Surveillance</p>
+                            </div>
+                        </div>
+                        
+                        <div className="flex gap-2">
+                            <button onClick={() => setPage('monitor')} className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${page === 'monitor' ? 'bg-[#00e6b8]/10 text-[#00e6b8]' : 'text-white/60 hover:text-white'}`}>
+                                <i className="ri-layout-grid-line mr-2"></i>Live Monitor
+                            </button>
+                            <button onClick={() => setPage('students')} className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${page === 'students' ? 'bg-[#00e6b8]/10 text-[#00e6b8]' : 'text-white/60 hover:text-white'}`}>
+                                <i className="ri-group-line mr-2"></i>Students
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
+                                <span className="w-2 h-2 rounded-full bg-[#00e6b8] status-pulse"></span>
+                                <span className="text-[10px] font-bold text-[#00e6b8]">ENGINE ACTIVE</span>
+                            </div>
+                        </div>
+                    </nav>
+
+                    {page === 'monitor' ? (
+                        <div className="flex-1 p-8 grid grid-cols-12 gap-8 overflow-hidden">
+                            {/* Feed Container */}
+                            <div className="col-span-12 lg:col-span-8 flex flex-col gap-6">
+                                <div className="glass rounded-3xl overflow-hidden relative group aspect-video bg-black shadow-2xl">
+                                    <img src="/video_feed" className="w-full h-full object-contain" alt="Live Stream" />
+                                    
+                                    {/* Overlays */}
+                                    {detections.map(d => (
+                                        <div key={d.id} className="absolute border-2 rounded-xl transition-all duration-300"
+                                            style={{ 
+                                                left: `${d.x}%`, top: `${d.y}%`, width: `${d.w}%`, height: `${d.h}%`,
+                                                borderColor: d.status === 'Bunking' ? '#ff4b5c' : '#00e6b8',
+                                                boxShadow: `0 0 20px ${d.status === 'Bunking' ? 'rgba(255,75,92,0.4)' : 'rgba(0,230,184,0.4)'}`
+                                            }}>
+                                            <div className="absolute -top-10 left-0 glass px-3 py-1.5 rounded-lg whitespace-nowrap">
+                                                <p className="text-[10px] font-bold">{d.name}</p>
+                                                <p className={`text-[9px] font-black uppercase ${d.status === 'Bunking' ? 'text-[#ff4b5c]' : 'text-[#00e6b8]'}`}>{d.status}</p>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    
+                                    <div className="absolute bottom-6 left-6 flex gap-4">
+                                        <div className="glass px-4 py-2 rounded-xl flex items-center gap-3">
+                                            <i className="ri-map-pin-line text-[#00e6b8]"></i>
+                                            <span className="text-xs font-bold">Main Corridor</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Sidebar alerts */}
+                            <div className="col-span-12 lg:col-span-4 flex flex-col gap-6 h-full overflow-hidden">
+                                <div className="glass rounded-3xl flex-1 flex flex-col overflow-hidden">
+                                    <div className="p-6 border-b border-white/5 flex justify-between items-center bg-white/2">
+                                        <h3 className="font-bold text-sm tracking-widest uppercase flex items-center gap-2">
+                                            <i className="ri-notification-3-line text-[#ff4b5c]"></i> Incident Feed
+                                        </h3>
+                                        <span className="text-[10px] bg-red-500/10 text-red-500 px-2 py-1 rounded-md font-black">{alerts.length} NEW</span>
+                                    </div>
+                                    <div className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
+                                        {alerts.length === 0 ? (
+                                            <div className="h-full flex flex-col items-center justify-center opacity-20 py-20">
+                                                <i className="ri-shield-check-line text-6xl mb-4"></i>
+                                                <p className="text-xs font-bold tracking-widest uppercase">Everything Secure</p>
+                                            </div>
+                                        ) : alerts.map(a => (
+                                            <div key={a.id} className="p-4 rounded-2xl bg-red-500/5 border border-red-500/20 group hover:bg-red-500/10 transition-all">
+                                                <div className="flex justify-between mb-3">
+                                                    <span className="font-black text-sm text-red-100">{a.name}</span>
+                                                    <span className="text-[9px] font-bold text-white/30">{a.timestamp}</span>
+                                                </div>
+                                                <div className="flex items-center gap-2 text-[10px] font-bold text-white/60 mb-2">
+                                                    <i className="ri-map-pin-user-line"></i>
+                                                    {a.location}
+                                                </div>
+                                                <div className="flex items-center gap-2 text-[9px] font-black text-[#00e6b8] uppercase tracking-wider">
+                                                    <i className="ri-mail-send-line"></i> Advisor Notified
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex-1 p-8 grid grid-cols-12 gap-8">
+                             <div className="col-span-12 glass rounded-3xl p-8">
+                                <div className="flex justify-between items-center mb-8">
+                                    <h2 className="text-2xl font-black tracking-tight">Student Records</h2>
+                                    <button className="accent-gradient text-black px-6 py-3 rounded-xl font-bold flex items-center gap-2 hover:scale-105 transition-all">
+                                        <i className="ri-user-add-line"></i> Register New
+                                    </button>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left">
+                                        <thead>
+                                            <tr className="text-white/40 text-[10px] font-black uppercase tracking-widest border-b border-white/5">
+                                                <th className="pb-4 px-6">Identity</th>
+                                                <th className="pb-4 px-6">Registration</th>
+                                                <th className="pb-4 px-6">Faculty Advisor</th>
+                                                <th className="pb-4 px-6">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-white/5">
+                                            {students.map(s => (
+                                                <tr key={s.id} className="group hover:bg-white/2 transition-colors">
+                                                    <td className="py-6 px-6 font-bold">{s.name}</td>
+                                                    <td className="py-6 px-6 font-mono text-[#00e6b8]">{s.registration_number}</td>
+                                                    <td className="py-6 px-6">
+                                                        <p className="text-sm font-bold">{s.faculty_name || 'Unassigned'}</p>
+                                                        <p className="text-[10px] text-white/40">{s.faculty_email}</p>
+                                                    </td>
+                                                    <td className="py-6 px-6">
+                                                        <span className="px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-500 text-[10px] font-black uppercase">Active</span>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                             </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
