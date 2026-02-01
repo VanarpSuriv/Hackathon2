@@ -1,31 +1,25 @@
 @echo off
-echo ============================================================
-echo   EcoTrack Face Recognition System - Quick Start
-echo ============================================================
-echo.
-
-echo [1/2] Starting Backend Server...
-echo.
-
+setlocal
 cd /d "%~dp0"
-start "EcoTrack Backend" cmd /k python server.py
 
-timeout /t 10 /nobreak >nul
-
-echo [2/2] Opening Web Interface...
-echo.
-
-start "" "http://localhost:5001"
-
-echo.
 echo ============================================================
-echo   System is Warming Up!
+echo   ECOTRACK PRO - HIGH PERFORMANCE SURVEILLANCE
 echo ============================================================
 echo.
-echo   1. The Backend is loading AI models (takes ~10-15 seconds).
-echo   2. If you see a "Backend is Running" message, it means
-echo      the Frontend needs to be built on GitHub.
+echo [1/2] Launching AI Processing Engine...
+echo (Webcam capture and Neural Link starting in background)
+start "EcoTrack Processing" /high cmd /k ".venv\Scripts\python server.py"
+
+echo [2/2] Opening Live Dashboard...
+timeout /t 5 /nobreak >nul
+start "" "http://127.0.0.1:5001"
+
 echo.
-echo   Press any key to keep this window open...
+echo   System is Online.
+echo   - Local Stream: http://127.0.0.1:5001
+echo   - AI status: Always-On Multi-threaded
+echo.
+echo Press any key to shutdown the engine.
 pause >nul
-
+taskkill /F /IM python.exe
+exit

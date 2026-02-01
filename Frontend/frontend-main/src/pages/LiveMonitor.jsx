@@ -36,8 +36,8 @@ function LiveMonitor() {
   const [search, setSearch] = useState('');
   const [newExName, setNewExName] = useState('');
   const [newExReason, setNewExReason] = useState('');
-  const [socket, setSocket] = useState(null);
   const [videoConnected, setVideoConnected] = useState(false);
+  const [currentClass, setCurrentClass] = useState('No Active Class');
 
   const filteredExemptions = useMemo(() =>
     exemptions.filter(e => (e.student_name || e.name).toLowerCase().includes(search.toLowerCase()) ||
@@ -70,32 +70,21 @@ function LiveMonitor() {
     s.on('detections_update', (data) => {
       console.log('[Detection]', data);
       const receivedDetections = data.detections;
+      setCurrentClass(data.class || 'No Active Class');
 
-      // Process detections
+      // Update Alerts for Bunking
       receivedDetections.forEach(d => {
         if (d.status === 'Bunking') {
-          const alertId = uid();
           setAlerts(prev => {
-            // Avoid duplicate alerts
-            if (prev.some(a => a.studentName === d.name && Date.now() - a.time < 60000)) {
-              return prev;
-            }
-
-            const newAlert = {
-              id: alertId,
+            if (prev.some(a => a.studentName === d.name && Date.now() - a.time < 60000)) return prev;
+            return [{
+              id: uid(),
               studentName: d.name,
-              location: d.location,
+              location: 'Main Corridor',
               timestamp: now(),
               time: Date.now(),
-              messageSent: false
-            };
-
-            // Simulate email sending
-            setTimeout(() => {
-              setAlerts(p => p.map(a => a.id === alertId ? { ...a, messageSent: true } : a));
-            }, 1500);
-
-            return [newAlert, ...prev].slice(0, 20);
+              messageSent: true
+            }, ...prev].slice(0, 15);
           });
         }
       });
@@ -139,7 +128,7 @@ function LiveMonitor() {
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 overflow-hidden shadow-2xl">
             <div className="flex items-center justify-between px-6 py-4 bg-neutral-900/80 border-b border-neutral-800">
               <h2 className="text-sm font-bold flex items-center gap-2 tracking-wide uppercase">
-                <Video className="h-4 w-4 text-sky-400" /> Live Camera Feed
+                <Video className="h-4 w-4 text-sky-400" /> {currentClass}
               </h2>
               <div className="flex gap-4 items-center">
                 <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span><span className="text-[10px] uppercase font-bold text-blue-400">Class</span></div>
@@ -163,23 +152,7 @@ function LiveMonitor() {
                 </div>
               )}
 
-              {/* Detection overlays */}
-              {detections.map(d => {
-                const styles = statusStyles(d.status);
-                return (
-                  <div
-                    key={d.id}
-                    className={`absolute ${styles.border} ${styles.bg} rounded-xl border-2 transition-all duration-300 z-20`}
-                    style={{ left: `${d.x}%`, top: `${d.y}%`, width: `${d.w}%`, height: `${d.h}%` }}
-                  >
-                    <div className={`absolute -top-10 left-0 ${styles.text} bg-neutral-900/90 backdrop-blur px-3 py-1.5 rounded-lg border border-neutral-700 shadow-2xl whitespace-nowrap`}>
-                      <p className="text-xs font-bold">{d.name}</p>
-                      <p className="text-[10px] opacity-70 font-medium">{d.status} • {d.location}</p>
-                      {d.proba && <p className="text-[9px] opacity-50">{(d.proba * 100).toFixed(0)}% conf</p>}
-                    </div>
-                  </div>
-                );
-              })}
+              {/* Detection boxes are now baked into the server video feed for 100% sync and speed */}
               <div className="absolute inset-0 pointer-events-none opacity-20 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] blend-overlay"></div>
             </div>
           </div>
