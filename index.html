@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,16 +12,54 @@
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
     <style>
-        body { background-color: #050510; color: #ffffff; font-family: 'Inter', sans-serif; overflow-x: hidden; }
-        .glass { background: rgba(15, 16, 32, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
-        .accent-gradient { background: linear-gradient(135deg, #00e6b8 0%, #00b3cc 100%); }
-        .status-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
-        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
-        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+        body {
+            background-color: #050510;
+            color: #ffffff;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        .glass {
+            background: rgba(15, 16, 32, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .accent-gradient {
+            background: linear-gradient(135deg, #00e6b8 0%, #00b3cc 100%);
+        }
+
+        .status-pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: .5;
+            }
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
     </style>
 </head>
+
 <body>
     <div id="root"></div>
 
@@ -34,12 +73,14 @@
             const [stats, setStats] = useState({ authorizations: 0, alerts: 0, uptime: '00:00:00' });
             const [students, setStudents] = useState([]);
             const [loading, setLoading] = useState(true);
+            const [systemStatus, setSystemStatus] = useState({ models_ready: false, monitoring: false });
+            const [cameraLoading, setCameraLoading] = useState(false);
 
             useEffect(() => {
                 const socket = io();
-                
+
                 socket.on('connect', () => console.log('Connected to EcoTrack Engine'));
-                
+
                 socket.on('detections_update', (data) => {
                     setDetections(data.detections);
                     data.detections.forEach(d => {
@@ -53,8 +94,34 @@
                 });
 
                 fetchStudents();
-                return () => socket.disconnect();
+
+                // Poll system status every 2 seconds
+                const statusInterval = setInterval(checkStatus, 2000);
+
+                return () => {
+                    socket.disconnect();
+                    clearInterval(statusInterval);
+                };
             }, []);
+
+            const checkStatus = async () => {
+                try {
+                    const res = await fetch('/api/system/status');
+                    const data = await res.json();
+                    setSystemStatus(data);
+                } catch (e) { console.error('Status Check Error', e); }
+            };
+
+            const toggleCamera = async () => {
+                if (!systemStatus.models_ready) return;
+                setCameraLoading(true);
+                const endpoint = systemStatus.monitoring ? '/api/camera/stop' : '/api/camera/start';
+                try {
+                    await fetch(endpoint, { method: 'POST' });
+                    checkStatus(); // Update status immediately
+                } catch (e) { alert('Failed to toggle camera'); }
+                setCameraLoading(false);
+            };
 
             const fetchStudents = async () => {
                 try {
@@ -78,7 +145,7 @@
                                 <p className="text-[10px] text-white/40 font-bold uppercase tracking-widest leading-none">Intelligence Surveillance</p>
                             </div>
                         </div>
-                        
+
                         <div className="flex gap-2">
                             <button onClick={() => setPage('monitor')} className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${page === 'monitor' ? 'bg-[#00e6b8]/10 text-[#00e6b8]' : 'text-white/60 hover:text-white'}`}>
                                 <i className="ri-layout-grid-line mr-2"></i>Live Monitor
@@ -100,13 +167,37 @@
                         <div className="flex-1 p-8 grid grid-cols-12 gap-8 overflow-hidden">
                             {/* Feed Container */}
                             <div className="col-span-12 lg:col-span-8 flex flex-col gap-6">
-                                <div className="glass rounded-3xl overflow-hidden relative group aspect-video bg-black shadow-2xl">
-                                    <img src="/video_feed" className="w-full h-full object-contain" alt="Live Stream" />
-                                    
+                                <div className="glass rounded-3xl overflow-hidden relative group aspect-video bg-black shadow-2xl flex items-center justify-center">
+                                    {!systemStatus.models_ready ? (
+                                        <div className="text-center p-8 animate-pulse">
+                                            <i className="ri-cpu-line text-4xl text-[#00e6b8] mb-4"></i>
+                                            <h3 className="text-xl font-bold mb-2">Initializing AI Core...</h3>
+                                            <p className="text-sm text-white/50">Loading Deep Learning Models</p>
+                                        </div>
+                                    ) : !systemStatus.monitoring ? (
+                                        <div className="text-center p-8">
+                                            <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-4 border border-white/10">
+                                                <i className="ri-camera-off-line text-2xl text-white/40"></i>
+                                            </div>
+                                            <h3 className="text-xl font-bold mb-2">Monitoring Paused</h3>
+                                            <p className="text-sm text-white/50 mb-6">Camera feed is currently inactive</p>
+                                            <button
+                                                onClick={toggleCamera}
+                                                disabled={cameraLoading}
+                                                className="px-6 py-3 bg-[#00e6b8] hover:bg-[#00c49d] text-black font-bold rounded-xl transition-all flex items-center gap-2 mx-auto disabled:opacity-50"
+                                            >
+                                                {cameraLoading ? <i className="ri-loader-4-line animate-spin"></i> : <i className="ri-camera-fill"></i>}
+                                                Start Webcam
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <img src="/video_feed" className="w-full h-full object-contain" alt="Live Stream" />
+                                    )}
+
                                     {/* Overlays */}
                                     {detections.map(d => (
                                         <div key={d.id} className="absolute border-2 rounded-xl transition-all duration-300"
-                                            style={{ 
+                                            style={{
                                                 left: `${d.x}%`, top: `${d.y}%`, width: `${d.w}%`, height: `${d.h}%`,
                                                 borderColor: d.status === 'Bunking' ? '#ff4b5c' : '#00e6b8',
                                                 boxShadow: `0 0 20px ${d.status === 'Bunking' ? 'rgba(255,75,92,0.4)' : 'rgba(0,230,184,0.4)'}`
@@ -117,12 +208,17 @@
                                             </div>
                                         </div>
                                     ))}
-                                    
+
                                     <div className="absolute bottom-6 left-6 flex gap-4">
                                         <div className="glass px-4 py-2 rounded-xl flex items-center gap-3">
                                             <i className="ri-map-pin-line text-[#00e6b8]"></i>
                                             <span className="text-xs font-bold">Main Corridor</span>
                                         </div>
+                                        {systemStatus.monitoring && (
+                                            <button onClick={toggleCamera} className="glass px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-red-500/20 border-red-500/30 text-red-400 font-bold text-xs transition-all">
+                                                <i className="ri-stop-circle-line"></i> Stop Feed
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -163,7 +259,7 @@
                         </div>
                     ) : (
                         <div className="flex-1 p-8 grid grid-cols-12 gap-8">
-                             <div className="col-span-12 glass rounded-3xl p-8">
+                            <div className="col-span-12 glass rounded-3xl p-8">
                                 <div className="flex justify-between items-center mb-8">
                                     <h2 className="text-2xl font-black tracking-tight">Student Records</h2>
                                     <button className="accent-gradient text-black px-6 py-3 rounded-xl font-bold flex items-center gap-2 hover:scale-105 transition-all">
@@ -197,7 +293,7 @@
                                         </tbody>
                                     </table>
                                 </div>
-                             </div>
+                            </div>
                         </div>
                     )}
                 </div>
@@ -208,4 +304,5 @@
         root.render(<App />);
     </script>
 </body>
+
 </html>

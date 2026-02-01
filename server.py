@@ -33,27 +33,57 @@ init_db()
 email_service = EmailService()
 
 # Load Face Recognition Models
-try:
-    print("[INFO] loading face detector...")
-    protoPath = "face_detection_model/deploy.prototxt"
-    modelPath = "face_detection_model/res10_300x300_ssd_iter_140000.caffemodel"
-    detector = cv2.dnn.readNetFromCaffe(protoPath, modelPath)
+# Global AI Models (Loaded in background)
+models = {
+    "detector": None,
+    "embedder": None,
+    "recognizer": None,
+    "le": None,
+    "ready": False
+}
 
-    print("[INFO] loading face recognizer...")
-    embedder = cv2.dnn.readNetFromTorch("openface_nn4.small2.v1.t7")
-
-    print("[INFO] loading trained model...")
-    recognizer = joblib.load("output/recognizer.joblib")
-    le = joblib.load("output/le.joblib")
-except Exception as e:
-    print(f"[ERROR] Loading models failed: {e}")
-    sys.exit(1)
+def load_models_background():
+    global models
+    try:
+        print("[INFO] Loading AI models in background...")
+        protoPath = "face_detection_model/deploy.prototxt"
+        modelPath = "face_detection_model/res10_300x300_ssd_iter_140000.caffemodel"
+        models["detector"] = cv2.dnn.readNetFromCaffe(protoPath, modelPath)
+        models["embedder"] = cv2.dnn.readNetFromTorch("openface_nn4.small2.v1.t7")
+        models["recognizer"] = joblib.load("output/recognizer.joblib")
+        models["le"] = joblib.load("output/le.joblib")
+        models["ready"] = True
+        print("[SUCCESS] AI Models Loaded & Ready!")
+    except Exception as e:
+        print(f"[ERROR] Loading models failed: {e}")
 
 # Global state
 cap = None
 outputFrame = None
 lock = threading.Lock()
-detection_cache = {}  # Track recent detections to avoid spam
+detection_cache = {}
+monitoring_active = False
+
+@app.route("/api/system/status")
+def get_system_status():
+    return jsonify({
+        "models_ready": models["ready"],
+        "monitoring": monitoring_active
+    })
+
+@app.route("/api/camera/start", methods=["POST"])
+def start_camera():
+    global monitoring_active
+    if not models["ready"]:
+        return jsonify({"error": "AI Models still loading"}), 503
+    monitoring_active = True
+    return jsonify({"status": "started"})
+
+@app.route("/api/camera/stop", methods=["POST"])
+def stop_camera():
+    global monitoring_active
+    monitoring_active = False
+    return jsonify({"status": "stopped"})
 
 # ==================== API ENDPOINTS ====================
 
@@ -233,9 +263,25 @@ def detect_faces():
     last_email_time = {}  # Track last email sent time per student
     
     while True:
+        if not monitoring_active:
+             # Release camera if not monitoring to save resources
+            if cap and cap.isOpened():
+                cap.release()
+            time.sleep(0.5)
+            continue
+
         try:
+            if not cap or not cap.isOpened():
+                cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                time.sleep(1.0)
+
             ret, frame = cap.read()
             if not ret or frame is None:
+                continue
+
+            # Skip processing if models aren't ready
+            if not models["ready"]:
+                time.sleep(0.1)
                 continue
                 
             frame = imutils.resize(frame, width=640)
@@ -245,8 +291,8 @@ def detect_faces():
                 cv2.resize(frame, (300, 300)), 1.0, (300, 300),
                 (104.0, 177.0, 123.0), swapRB=False, crop=False)
 
-            detector.setInput(imageBlob)
-            detections = detector.forward()
+            models["detector"].setInput(imageBlob)
+            detections = models["detector"].forward()
 
             new_detections = []
             
@@ -264,14 +310,18 @@ def detect_faces():
                     (fH, fW) = face.shape[:2]
                     if fW < 20 or fH < 20: continue
 
-                    faceBlob = cv2.dnn.blobFromImage(face, 1.0 / 255, (96, 96), (0, 0, 0), swapRB=True, crop=False)
-                    embedder.setInput(faceBlob)
-                    vec = embedder.forward()
+                    if face.size == 0: continue
+                    (fH, fW) = face.shape[:2]
+                    if fW < 20 or fH < 20: continue
 
-                    preds = recognizer.predict_proba(vec)[0]
+                    faceBlob = cv2.dnn.blobFromImage(face, 1.0 / 255, (96, 96), (0, 0, 0), swapRB=True, crop=False)
+                    models["embedder"].setInput(faceBlob)
+                    vec = models["embedder"].forward()
+
+                    preds = models["recognizer"].predict_proba(vec)[0]
                     j = np.argmax(preds)
                     proba = preds[j]
-                    name = le.classes_[j]
+                    name = models["le"].classes_[j]
                     
                     if proba < 0.4: 
                         name = "Unknown"
@@ -348,7 +398,10 @@ def video_feed():
 # ==================== START SERVER ====================
 
 if __name__ == '__main__':
-    # Start detection thread
+    # Start Model Loading in Background
+    threading.Thread(target=load_models_background, daemon=True).start()
+
+    # Start detection thread (waits for flag)
     t = threading.Thread(target=detect_faces)
     t.daemon = True
     t.start()
