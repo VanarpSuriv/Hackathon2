@@ -20,7 +20,7 @@ function App() {
             <ClickSpark sparkColor="#00e6b8" sparkCount={8} sparkRadius={20}>
                 <div style={{ height: '100vh', width: '100vw' }}>
                     <Routes>
-                        <Route path="/" element={<Landing />} />
+                        <Route path="/" element={<Navigate to="/dashboard" replace />} />
                         <Route path="/login" element={<Login />} />
                         <Route path="/team" element={<Team />} />
 

@@ -1,26 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Book, Dumbbell, School, Coffee, Home, LayoutGrid, User, Settings as SettingsIcon } from 'lucide-react';
-
-const locations = [
-    { name: 'Library', count: 45, capacity: 100, icon: <Book size={24} /> },
-    { name: 'MPH', count: 78, capacity: 150, icon: <Dumbbell size={24} /> },
-    { name: 'Classroom Block 1', count: 120, capacity: 200, icon: <School size={24} /> },
-    { name: 'Classroom Block 2', count: 95, capacity: 200, icon: <School size={24} /> },
-    { name: 'Classroom Block 3', count: 88, capacity: 200, icon: <School size={24} /> },
-    { name: 'Classroom Block 4', count: 156, capacity: 200, icon: <School size={24} /> },
-    { name: 'Classroom Block 5', count: 62, capacity: 200, icon: <School size={24} /> },
-    { name: 'Cafeteria', count: 34, capacity: 200, icon: <Coffee size={24} /> },
-];
-
-const data = locations.map(loc => ({
-    name: loc.name,
-    users: loc.count,
-    occupancy: Math.round((loc.count / loc.capacity) * 100),
-}));
+import { Book, Dumbbell, School, Coffee, Activity, MapPin } from 'lucide-react';
 
 const Dashboard = () => {
     const navigate = useNavigate();
+    const [locations, setLocations] = useState([
+        { name: 'Library', count: 0, capacity: 100, icon: <Book size={24} /> },
+        { name: 'MPH', count: 0, capacity: 150, icon: <Dumbbell size={24} /> },
+        { name: 'Cafeteria', count: 0, capacity: 200, icon: <Coffee size={24} /> },
+        { name: 'Block 1', count: 0, capacity: 200, icon: <School size={24} /> },
+    ]);
     const [log, setLog] = useState("Privacy Check: All data anonymized locally.");
     const [timeStamp, setTimeStamp] = useState(new Date().toLocaleTimeString());
 
@@ -29,28 +18,48 @@ const Dashboard = () => {
         "Zone Sync: Library occupancy data updated.",
         "System Check: Campus mesh network stable.",
         "Data Stream: Classroom Block 1 sensors active.",
-        "Analytics: Peak traffic detected in MPH.",
+        "Analytics: Peak traffic detected.",
         "Security: System-wide integrity check passed.",
-        "Network: Latency optimal at 12ms.",
-        "Node Status: Cafeteria sensors online."
+        "Network: Latency optimal at 8ms.",
+        "Node Status: Sensor cluster 09 online."
     ];
 
     useEffect(() => {
-        const interval = setInterval(() => {
-            const randomMsg = logMessages[Math.floor(Math.random() * logMessages.length)];
-            setLog(randomMsg);
+        const fetchOccupancy = () => {
+            fetch('/api/occupancy')
+                .then(r => r.json())
+                .then(data => {
+                    setLocations(prev => prev.map(loc => {
+                        const match = data.find(d => d.name === loc.name || (loc.name === 'Block 1' && d.name === 'Block 1'));
+                        return match ? { ...loc, count: match.count } : loc;
+                    }));
+                })
+                .catch(() => { });
+        };
+
+        fetchOccupancy();
+        const interval = setInterval(fetchOccupancy, 5000);
+
+        const logInt = setInterval(() => {
+            setLog(logMessages[Math.floor(Math.random() * logMessages.length)]);
             setTimeStamp(new Date().toLocaleTimeString());
         }, 4000);
-        return () => clearInterval(interval);
+
+        return () => {
+            clearInterval(interval);
+            clearInterval(logInt);
+        };
     }, []);
+
     return (
         <div className="w-full space-y-12 pb-16">
-            {/* Header */}
             <div>
-                <h1 className="text-3xl font-bold text-white tracking-tight">Campus Locations</h1>
+                <h1 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
+                    <MapPin className="text-emerald-400" /> Campus Activity Hub
+                </h1>
+                <p className="text-gray-500 mt-2">Real-time occupancy tracking across all critical zones.</p>
             </div>
 
-            {/* Stats Grid - Neat & Compact Cards - Locked to 2 Columns for 4/4 Split */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
                 {locations.map((loc) => {
                     const percentage = (loc.count / loc.capacity) * 100;
@@ -65,11 +74,10 @@ const Dashboard = () => {
 
                     return (
                         <div key={loc.name} className="glass-panel p-6 flex flex-col hover:bg-white/[0.04] transition-all duration-300 group">
-                            {/* Top row: Icon, Name & Count */}
                             <div className="flex items-center justify-between mb-8">
                                 <div className="flex items-center gap-4">
-                                    <div className={`w-12 h-12 rounded-xl ${colors.bg} ${colors.text} flex items-center justify-center border ${colors.border} shadow-lg transition-transform`}>
-                                        {React.cloneElement(loc.icon, { size: 24 })}
+                                    <div className={`w-12 h-12 rounded-xl ${colors.bg} ${colors.text} flex items-center justify-center border ${colors.border} shadow-lg`}>
+                                        {loc.icon}
                                     </div>
                                     <h3 className="text-xl font-bold text-white tracking-tight">{loc.name}</h3>
                                 </div>
@@ -78,7 +86,6 @@ const Dashboard = () => {
                                 </div>
                             </div>
 
-                            {/* Middle section: Progress Bar */}
                             <div className="space-y-4">
                                 <div className="relative w-full h-2 bg-white/10 rounded-full overflow-hidden">
                                     <div
@@ -89,11 +96,9 @@ const Dashboard = () => {
                                         }}
                                     />
                                 </div>
-
-                                {/* Bottom row: Labels */}
-                                <div className="flex justify-between items-center text-sm font-medium text-gray-500">
-                                    <span>Active Users</span>
-                                    <span className="font-mono">{loc.count}/{loc.capacity}</span>
+                                <div className="flex justify-between items-center text-xs font-bold text-gray-500 uppercase tracking-widest">
+                                    <span>Live Users</span>
+                                    <span className="font-mono">{loc.count} / {loc.capacity}</span>
                                 </div>
                             </div>
                         </div>
@@ -101,10 +106,8 @@ const Dashboard = () => {
                 })}
             </div>
 
-            {/* Dashboard Footer - Terminal Log & Premium Fixed Dock */}
             <div className="mt-16 pb-32">
-                {/* Unified Log Area */}
-                <div className="w-full max-w-2xl mx-left">
+                <div className="w-full max-w-2xl">
                     <div className="glass-panel bg-[#0f111a]/95 border-white/5 p-4 rounded-3xl shadow-2xl relative overflow-hidden">
                         <div className="flex items-center gap-2 mb-4">
                             <div className="flex gap-1.5 ml-1">
