@@ -24,8 +24,9 @@ print("Loading Face Recognizer...")
 embedder = cv2.dnn.readNetFromTorch('openface_nn4.small2.v1.t7')
 
 # load the actual face recognition model along with the label encoder
-recognizer = pickle.loads(open('output/recognizer.pickle', "rb").read())
-le = pickle.loads(open('output/le.pickle', "rb").read())
+import joblib
+recognizer = joblib.load('output/recognizer.joblib')
+le = joblib.load('output/le.joblib')
 
 # load the image, resize it to have a width of 600 pixels (while maintaining the aspect ratio), and then grab the image dimensions
 image = cv2.imread(args["image"])

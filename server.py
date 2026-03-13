@@ -45,14 +45,12 @@ CORS(app)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
 # 3. HIGH-SPEED SHARED STATE
-vs = VideoStream(src=0).start()
-print("[INFO] Warming up camera...")
-time.sleep(2.0) 
-
+camera_cap = None
 raw_frame = None
 shared_detections = []
 frame_lock = threading.Lock()
 det_lock = threading.Lock()
+camera_ready = threading.Event()
 
 # Bunking logic state
 current_class_info = None
@@ -60,28 +58,82 @@ last_class_check_time = 0
 seen_this_class = {} 
 alerted_students = set() 
 
+def init_camera():
+    """Initialize camera with optimal settings"""
+    global camera_cap
+    print("[INFO] Initializing camera...")
+    
+    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    
+    if not cap.isOpened():
+        print("[ERROR] Cannot open camera")
+        return None
+    
+    # Set properties
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    cap.set(cv2.CAP_PROP_FPS, 30)
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    
+    # Enable auto exposure and set brightness
+    cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.75)
+    cap.set(cv2.CAP_PROP_BRIGHTNESS, 128)
+    cap.set(cv2.CAP_PROP_CONTRAST, 128)
+    
+    # Warm up camera - wait for proper exposure
+    print("[INFO] Warming up camera (waiting for exposure adjustment)...")
+    warmup_start = time.time()
+    for i in range(100):
+        ret, frame = cap.read()
+        if ret and frame is not None:
+            mean_brightness = frame.mean()
+            if i % 20 == 0:
+                print(f"[INFO] Warmup frame {i}, brightness: {mean_brightness:.1f}")
+            # Wait until camera has adjusted (brightness > 20)
+            if mean_brightness > 20 and i > 30:
+                print(f"[INFO] Camera ready after {time.time()-warmup_start:.1f}s")
+                break
+        time.sleep(0.05)
+    
+    print("[INFO] Camera initialized successfully")
+    return cap
+
 def video_capture_thread():
-    global raw_frame, frame_lock
+    global raw_frame, frame_lock, camera_cap
     print("[INFO] Capture thread started.")
+    
+    camera_cap = init_camera()
+    if camera_cap is None:
+        return
+    
+    camera_ready.set()
+    frame_count = 0
+    
     while True:
         try:
-            frame = vs.read()
-            if frame is not None:
-                frame = imutils.resize(frame, width=640)
+            ret, frame = camera_cap.read()
+            if ret and frame is not None and frame.size > 0:
                 with frame_lock:
                     raw_frame = frame.copy()
+                frame_count += 1
             else:
+                print(f"[WARN] Failed to read frame")
                 time.sleep(0.1)
-                continue
+                
+            time.sleep(0.001)  # Minimal sleep
         except Exception as e:
+            print(f"[ERROR] Capture: {e}")
             time.sleep(0.1)
-        time.sleep(0.01)
 
 def ai_recognition_thread():
     global raw_frame, shared_detections, frame_lock, det_lock
     global current_class_info, last_class_check_time, seen_this_class, alerted_students
     
     print("[INFO] AI logic thread started.")
+    
+    # Wait for camera to be ready
+    camera_ready.wait(timeout=10)
+    print("[INFO] Camera ready, starting recognition...")
     
     while True:
         try:
@@ -106,32 +158,62 @@ def ai_recognition_thread():
                     frame_to_process = raw_frame.copy()
             
             if frame_to_process is not None:
+                frame_to_process = imutils.resize(frame_to_process, width=600)
                 (h, w) = frame_to_process.shape[:2]
-                blob = cv2.dnn.blobFromImage(cv2.resize(frame_to_process, (300, 300)), 1.0, (300, 300), (104.0, 177.0, 123.0))
-                detector.setInput(blob)
+
+                # Face detection blob
+                imageBlob = cv2.dnn.blobFromImage(
+                    cv2.resize(frame_to_process, (300, 300)),
+                    1.0,
+                    (300, 300),
+                    (104.0, 177.0, 123.0),
+                    swapRB=False,
+                    crop=False
+                )
+
+                detector.setInput(imageBlob)
                 detections = detector.forward()
                 
                 new_dets = []
                 current_timestamp = datetime.now()
                 
                 for i in range(0, detections.shape[2]):
-                    if detections[0, 0, i, 2] > 0.6:
+                    confidence = detections[0, 0, i, 2]
+
+                    if confidence > 0.5:
                         box = detections[0, 0, i, 3:7] * np.array([w, h, w, h])
                         (startX, startY, endX, endY) = box.astype("int")
+
                         face = frame_to_process[startY:endY, startX:endX]
-                        if face.size == 0: continue
-                        
-                        faceBlob = cv2.dnn.blobFromImage(face, 1.0 / 255, (96, 96), (0, 0, 0), swapRB=True)
+
+                        if face.size == 0:
+                            continue
+
+                        (fH, fW) = face.shape[:2]
+                        if fW < 20 or fH < 20:
+                            continue
+
+                        # Face embedding
+                        faceBlob = cv2.dnn.blobFromImage(
+                            face,
+                            1.0 / 255,
+                            (96, 96),
+                            (0, 0, 0),
+                            swapRB=True,
+                            crop=False
+                        )
                         embedder.setInput(faceBlob)
                         vec = embedder.forward()
-                        
+
+                        # Prediction
                         preds = recognizer.predict_proba(vec)[0]
                         j = np.argmax(preds)
                         proba = preds[j]
                         name = le.classes_[j]
-                        
+
                         status = "Unknown"
                         location = "Main Corridor"
+                        
                         if proba > 0.45:
                             student = get_student_by_name(name)
                             if student:
@@ -144,7 +226,7 @@ def ai_recognition_thread():
                                 status = "Not Registered"
 
                             # Calculate percentages for frontend
-                            pw, ph = w, h # Frame dimensions
+                            pw, ph = w, h
                             px = startX / pw * 100
                             py = startY / ph * 100
                             p_w = (endX - startX) / pw * 100
@@ -155,6 +237,7 @@ def ai_recognition_thread():
                                 "name": name, 
                                 "status": status, 
                                 "location": location,
+                                "confidence": f"{proba * 100:.2f}%",
                                 "x": px,
                                 "y": py,
                                 "w": p_w,
@@ -163,6 +246,7 @@ def ai_recognition_thread():
                             
                             new_dets.append({
                                 "box": (startX, startY, endX, endY), 
+                                "proba": proba,
                                 **det_obj
                             })
                             socket_updates.append(det_obj)
@@ -182,7 +266,7 @@ def ai_recognition_thread():
                                 "name": s['name'], 
                                 "status": "Bunking", 
                                 "location": "Unknown Area",
-                                "x": 0, "y": 0, "w": 0, "h": 0 # No visual box for bunking if not seen
+                                "x": 0, "y": 0, "w": 0, "h": 0
                             })
                             
                             alert_key = f"{s_id}-{current_class_info['id']}"
@@ -216,6 +300,9 @@ def index():
 @app.route("/video_feed")
 def video_feed():
     def generate():
+        # Wait for camera
+        camera_ready.wait(timeout=10)
+        
         while True:
             try:
                 display_frame = None
@@ -224,24 +311,45 @@ def video_feed():
                         display_frame = raw_frame.copy()
                 
                 if display_frame is None:
-                    time.sleep(0.1)
+                    time.sleep(0.033)
                     continue
 
-                # Disable server-side drawing since frontend handles it
-                # with det_lock:
-                #     for d in shared_detections:
-                #         (sX, sY, eX, eY) = d["box"]
-                #         color = (0, 230, 184) if d["status"] != "Bunking" else (0, 0, 255)
-                #         cv2.rectangle(display_frame, (sX, sY), (eX, eY), color, 2)
-                #         label = f"{d['name']} ({d['status']}) @ {d['location']}"
-                #         cv2.putText(display_frame, label, (sX, sY-10), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 2)
+                # Resize for display
+                display_frame = imutils.resize(display_frame, width=600)
+                (h, w) = display_frame.shape[:2]
 
-                (flag, encodedImage) = cv2.imencode(".jpg", display_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
-                if not flag: continue
-                yield(b'--frame\r\n' b'Content-Type: image/jpeg\r\n\r\n' + bytearray(encodedImage) + b'\r\n')
+                # Draw detections (same as recognize_video.py)
+                with det_lock:
+                    for d in shared_detections:
+                        (startX, startY, endX, endY) = d["box"]
+                        proba = d.get("proba", 0)
+                        name = d["name"]
+                        
+                        # Draw rectangle
+                        cv2.rectangle(display_frame, (startX, startY), (endX, endY), (0, 0, 255), 2)
+                        
+                        # Draw text label
+                        text = f"{name}: {proba * 100:.2f}%"
+                        y = startY - 10 if startY - 10 > 10 else startY + 10
+                        cv2.putText(display_frame, text, (startX, y),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 2)
+
+                # Encode frame
+                (flag, encodedImage) = cv2.imencode(".jpg", display_frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+                
+                if not flag:
+                    continue
+                
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + bytearray(encodedImage) + b'\r\n')
+                
+            except GeneratorExit:
+                break
             except Exception as e:
-                time.sleep(0.1)
-    return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+                print(f"[ERROR] Video feed: {e}")
+                time.sleep(0.033)
+                
+    return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 @app.route("/api/occupancy")
 def get_occupancy():
@@ -260,6 +368,133 @@ def register():
         data = request.json
         res = register_student(data['reg_num'], data['name'], data['faculty_id'])
         return jsonify({"success": bool(res), "id": res})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/reports/generate", methods=["POST"])
+def generate_report():
+    try:
+        from excels import generate_attendance_excel
+        data = request.json
+        report_type = data.get('type', 'daily')
+        date_filter = data.get('date', None)
+        
+        filepath = generate_attendance_excel(report_type, date_filter)
+        return jsonify({"success": True, "filepath": filepath, "filename": os.path.basename(filepath)})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/reports/download/<filename>")
+def download_report(filename):
+    try:
+        return send_from_directory('reports', filename, as_attachment=True)
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/reports/pdf", methods=["POST"])
+def generate_pdf_report():
+    try:
+        from reportlab.lib.pagesizes import letter, A4
+        from reportlab.lib import colors
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+        from reportlab.lib.units import inch
+        
+        data = request.json
+        report_type = data.get('type', 'daily')
+        date_filter = data.get('date', datetime.now().strftime('%Y-%m-%d'))
+        
+        # Create reports directory
+        os.makedirs('reports', exist_ok=True)
+        filename = f"{report_type}_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+        filepath = os.path.join('reports', filename)
+        
+        # Create PDF
+        doc = SimpleDocTemplate(filepath, pagesize=A4)
+        elements = []
+        styles = getSampleStyleSheet()
+        
+        # Title
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=24,
+            textColor=colors.HexColor('#1e40af'),
+            spaceAfter=30,
+            alignment=1
+        )
+        title = Paragraph(f"{report_type.upper()} ATTENDANCE REPORT", title_style)
+        elements.append(title)
+        elements.append(Spacer(1, 0.2*inch))
+        
+        # Date info
+        date_para = Paragraph(f"<b>Generated:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal'])
+        elements.append(date_para)
+        elements.append(Spacer(1, 0.3*inch))
+        
+        # Get data from database
+        db = get_db()
+        if report_type == 'daily':
+            query = """
+                SELECT s.registration_number, s.name, c.name, a.status, a.timestamp
+                FROM attendance a
+                JOIN students s ON a.student_id = s.id
+                JOIN classes c ON a.class_id = c.id
+                WHERE DATE(a.timestamp) = ?
+                ORDER BY a.timestamp DESC
+            """
+            rows = db.execute(query, (date_filter,)).fetchall()
+            table_data = [['Reg No', 'Name', 'Class', 'Status', 'Time']]
+            for row in rows:
+                table_data.append([row[0], row[1], row[2], row[3], row[4][:16]])
+        else:
+            query = """
+                SELECT s.registration_number, s.name, 
+                       COUNT(CASE WHEN a.status = 'Present' THEN 1 END) as present,
+                       COUNT(CASE WHEN a.status = 'Bunking' THEN 1 END) as bunking
+                FROM students s
+                LEFT JOIN attendance a ON s.id = a.student_id
+                GROUP BY s.id
+            """
+            rows = db.execute(query).fetchall()
+            table_data = [['Reg No', 'Name', 'Present', 'Bunking']]
+            for row in rows:
+                table_data.append([row[0], row[1], str(row[2]), str(row[3])])
+        
+        # Create table
+        table = Table(table_data)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e40af')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 12),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black)
+        ]))
+        
+        elements.append(table)
+        doc.build(elements)
+        
+        return jsonify({"success": True, "filepath": filepath, "filename": filename})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/reports/send-email", methods=["POST"])
+def send_report_email_api():
+    try:
+        from excels import send_report_email
+        data = request.json
+        filepath = data.get('filepath')
+        email = data.get('email')
+        
+        success = send_report_email(filepath, email)
+        return jsonify({"success": success})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 
