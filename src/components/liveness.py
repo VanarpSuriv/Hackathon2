@@ -176,23 +176,23 @@ class LivenessValidator:
         except Exception as e:
             raise LivenessError(f"Liveness validation failed: {e}")
     
-    def is_live(self, face_region: np.ndarray) -> bool:
+    def is_live(self, score_or_region) -> bool:
         """
         Check if face passes liveness threshold.
         
-        This is a convenience method that calls validate() and compares
-        the score to the configured threshold.
+        Accepts either a precomputed liveness score (float) or a face region
+        (numpy array) which will be validated first.
         
         Args:
-            face_region: Face image as numpy array (BGR format, HWC layout)
+            score_or_region: Either a float liveness score or face image numpy array
             
         Returns:
             True if liveness score >= threshold, False otherwise
-            
-        Raises:
-            LivenessError: If validation fails
         """
-        score = self.validate(face_region)
+        if isinstance(score_or_region, (int, float)):
+            score = float(score_or_region)
+        else:
+            score = self.validate(score_or_region)
         is_live = score >= self.config.threshold
         
         self.logger.debug(

@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  face-recognition-api:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    container_name: face-recognition-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./keys:/app/keys
+      - ./logs:/app/logs
+      - ./models:/app/models
+    environment:
+      - CONFIG_PATH=config.yaml
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped

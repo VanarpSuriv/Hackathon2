@@ -1,0 +1,118 @@
+# Face Recognition Pipeline Configuration Template
+# Copy this file to config.yaml and update with your settings
+
+# Face Detection Configuration
+detection:
+  # Model type: "retinaface" or "yoloface"
+  model_type: "retinaface"
+  # Path to detection model file (ONNX format)
+  model_path: "models/retinaface.onnx"
+  # Confidence threshold for face detection (0.0 - 1.0)
+  confidence_threshold: 0.7
+  # Minimum face size in pixels
+  min_face_size: 20
+  # Input size for detection model [width, height]
+  input_size: [640, 640]
+
+# Feature Extraction Configuration
+embedding:
+  # Model type: "arcface" or "adaface"
+  model_type: "arcface"
+  # Path to embedding model file (ONNX format)
+  model_path: "models/arcface_r100.onnx"
+  # Embedding dimension (typically 512)
+  embedding_dim: 512
+  # Input size for embedding model [width, height]
+  input_size: [112, 112]
+
+# Liveness Detection Configuration
+liveness:
+  # Path to liveness detection model (ONNX format)
+  model_path: "models/liveness_detector.onnx"
+  # Liveness threshold (0.0 - 1.0)
+  # Faces with score below this are rejected as spoofs
+  threshold: 0.8
+
+# FAISS Vector Database Configuration
+faiss:
+  # Index type: "IndexIVFPQ" for large-scale, "IndexFlatL2" for small-scale
+  index_type: "IndexIVFPQ"
+  # Number of clusters for IVF (Inverted File Index)
+  # Recommended: sqrt(number_of_embeddings)
+  n_clusters: 100
+  # Product quantization: number of subvectors
+  # Must divide embedding_dim evenly (e.g., 64 for 512-dim embeddings)
+  pq_m: 64
+  # Bits per subvector for product quantization
+  pq_bits: 8
+  # Path to store FAISS index files
+  index_path: "data/faiss_index"
+
+# Camera Configuration
+camera:
+  # Camera device ID (0 for default camera)
+  device_id: 0
+  # Frame width in pixels
+  width: 640
+  # Frame height in pixels
+  height: 480
+  # Frames per second
+  fps: 30
+  # Number of warmup frames for exposure adjustment
+  warmup_frames: 5
+
+# Encryption Configuration
+encryption:
+  # Encryption algorithm (currently only AES-256-GCM supported)
+  algorithm: "AES-256-GCM"
+  # Path to encryption key file (32 bytes for AES-256)
+  # Leave empty to use environment variable
+  key_path: "keys/master.key"
+  # Environment variable name for encryption key
+  # Used if key_path is not set
+  key_env_var: "FACE_RECOGNITION_KEY"
+
+# System Configuration
+system:
+  # Enable CUDA GPU acceleration (requires CUDA-capable GPU)
+  use_cuda: false
+  # Logging level: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  log_level: "INFO"
+  # Recognition confidence threshold (0.0 - 1.0)
+  # Matches below this are labeled as "Unknown"
+  recognition_threshold: 0.6
+  # Maximum number of faces to process per frame
+  max_faces_per_frame: 10
+
+# API Server Configuration
+api:
+  # Server host address
+  host: "0.0.0.0"
+  # Server port
+  port: 8000
+  # CORS allowed origins (for web clients)
+  cors_origins:
+    - "http://localhost:3000"
+    - "http://localhost:5173"
+  # WebRTC ICE servers for NAT traversal
+  webrtc_ice_servers:
+    - urls: "stun:stun.l.google.com:19302"
+    - urls: "stun:stun1.l.google.com:19302"
+
+# Consent Logging Configuration
+consent:
+  # Path to store consent logs
+  storage_path: "data/consent_logs"
+  # Enable tamper-evident hash chaining
+  enable_hash_chain: true
+
+# Performance Configuration
+performance:
+  # Number of worker threads for parallel processing
+  worker_threads: 4
+  # Frame queue size for camera capture
+  frame_queue_size: 10
+  # Enable performance metrics logging
+  enable_metrics: true
+  # Metrics logging interval in seconds
+  metrics_interval: 60

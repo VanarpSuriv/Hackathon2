@@ -112,29 +112,43 @@ class FeatureExtractor:
                 f"Ensure ONNX model file exists and is valid"
             )
     
-    def extract(self, face_region: np.ndarray) -> Optional[np.ndarray]:
+    def extract(self, face_region: 'typing.Union[str, np.ndarray]') -> Optional[np.ndarray]:
         """
-        Extract normalized embedding vector from face region.
+        Extract normalized embedding vector from face region or image file.
         
         This method:
-        1. Validates face region size (rejects < 20x20 pixels)
-        2. Preprocesses: resize to model input size
-        3. Normalizes pixel values to [0, 1]
-        4. Converts to CHW format (channels, height, width)
-        5. Runs inference through ONNX model
-        6. Applies L2 normalization to produce unit vector
+        1. Loads image from file if face_region is a string path
+        2. Validates face region size (rejects < 20x20 pixels)
+        3. Preprocesses: resize to model input size
+        4. Normalizes pixel values to [0, 1]
+        5. Converts to CHW format (channels, height, width)
+        6. Runs inference through ONNX model
+        7. Applies L2 normalization to produce unit vector
         
         Args:
-            face_region: Face image as numpy array (BGR format, HWC layout)
+            face_region: Face image as numpy array (BGR format, HWC layout) or string path to an image file.
             
         Returns:
             512-dimensional embedding vector with L2 norm = 1.0, or None if face is undersized
             
         Raises:
-            ExtractionError: If extraction fails (excluding undersized faces)
+            ExtractionError: If input path is invalid, image fails to load, or extraction fails.
         """
+        import typing
+        
+        # 1. Handle string path input
+        if isinstance(face_region, str):
+            import os
+            if not os.path.exists(face_region):
+                raise ExtractionError(f"File not found: {face_region}")
+            
+            loaded_img = cv2.imread(face_region)
+            if loaded_img is None:
+                raise ExtractionError(f"Failed to open image: {face_region}")
+            face_region = loaded_img
+
         if face_region is None or face_region.size == 0:
-            raise ExtractionError("Invalid input face region: empty or None")
+            raise ExtractionError("Invalid input: empty or None")
         
         try:
             h, w = face_region.shape[:2]
